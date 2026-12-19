@@ -1,0 +1,40 @@
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Local runtime SQLite database (contains user API keys & task records - NEVER commit!)
+backend/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Local video downloads, uploads, temp WAV/ASS cache, and rendered exports
+backend/workspace/
+
+# Python virtual environments & bytecode caches
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Node / Vite dependencies & local build artifacts
+frontend/node_modules/
+node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+
+# Compiled macOS Desktop App & DMG/ZIP bundles (reproducible via ./desktop/build_macos_app.sh)
+dist/
+*.dmg
+*.zip
+
+# Environment & IDE local files
+.env
+.env.*
+.vscode/
+.idea/

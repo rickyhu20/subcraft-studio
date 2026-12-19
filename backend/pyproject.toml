@@ -1,0 +1,16 @@
+[project]
+name = "subcraft-backend"
+version = "0.1.0"
+description = "SubCraft Studio local backend for video downloading, ASR transcription, LLM translation, and 1:1 ASS/FFmpeg subtitle synthesis"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.12",
+    "aiosqlite>=0.20.0",
+    "openai>=1.50.0",
+    "httpx>=0.27.0",
+    "yt-dlp[default]>=2024.10.0",
+    "faster-whisper>=1.1.0",
+    "pydantic>=2.9.0",
+]

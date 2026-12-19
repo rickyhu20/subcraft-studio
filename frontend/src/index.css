@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme-mode="warm"] {
+  --app-rail: #12100E;
+  --app-stage: #1B1815;
+  --app-inspector: #151310;
+  --app-card: #24201C;
+  --app-hover: #2E2924;
+  --app-input: #12100E;
+  --app-border: rgba(245, 238, 228, 0.085);
+  --app-border-strong: rgba(245, 238, 228, 0.16);
+  --app-text: #F5F0EB;
+  --app-muted: #A39A8E;
+  --app-subtle: #787066;
+
+  --app-accent: #F59E0B;
+  --app-accent-fg: #17120A;
+  --app-accent-soft: rgba(245, 158, 11, 0.15);
+  --app-accent-border: rgba(245, 158, 11, 0.38);
+  --app-accent-text: #FCD34D;
+}
+
+[data-theme-mode="obsidian"] {
+  --app-rail: #0B0D11;
+  --app-stage: #11141B;
+  --app-inspector: #0E1117;
+  --app-card: #191E28;
+  --app-hover: #222936;
+  --app-input: #0B0D11;
+  --app-border: rgba(255, 255, 255, 0.08);
+  --app-border-strong: rgba(255, 255, 255, 0.16);
+  --app-text: #F3F4F6;
+  --app-muted: #94A3B8;
+  --app-subtle: #64748B;
+}
+
+[data-theme-mode="light"] {
+  --app-rail: #ECEEF2;
+  --app-stage: #F7F8FA;
+  --app-inspector: #F1F3F6;
+  --app-card: #FFFFFF;
+  --app-hover: #E5E8EF;
+  --app-input: #F3F4F6;
+  --app-border: rgba(15, 23, 42, 0.09);
+  --app-border-strong: rgba(15, 23, 42, 0.18);
+  --app-text: #111827;
+  --app-muted: #525B6B;
+  --app-subtle: #858E9E;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--app-stage);
+    color: var(--app-text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.mono-num {
+  font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 140, 140, 0.24);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 140, 0.38);
+}
+
+/* Dynamic Accent Range Slider */
+input[type="range"].film-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--app-border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"].film-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--app-accent);
+  border: 2px solid var(--app-card);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+input[type="range"].film-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
