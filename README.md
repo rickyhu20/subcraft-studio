@@ -6,7 +6,7 @@
 
 **SubCraft Studio** 是一款纯本地运行、免注册登录、所见即所得的双语视频字幕翻译与实时排版合成工作台。同时支持 **macOS 原生桌面客户端（`.app`）** 与 **本地 Web 工作台** 两种运行形态，100% 开源免费（MIT License）。
 
-- 开源仓库主页：<https://github.com/guanqinghu520-gif/subcraft-studio>
+- 开源仓库主页：<https://github.com/rickyhu20/subcraft-studio>
 
 ---
 
@@ -46,7 +46,7 @@
 桌面版基于 Apple 原生 Swift（`AppKit` + `WKWebView`）构建，打开应用自动拉起本地音视频引擎，无需手动开终端或浏览器：
 
 ```bash
-git clone https://github.com/guanqinghu520-gif/subcraft-studio.git
+git clone https://github.com/rickyhu20/subcraft-studio.git
 cd subcraft-studio
 
 # 1. 初始化后端 Python 虚拟环境与前端依赖
@@ -65,7 +65,7 @@ open "dist/SubCraft Studio.app"
 ### 方式二：本地 Web 工作台开发模式
 
 ```bash
-git clone https://github.com/guanqinghu520-gif/subcraft-studio.git
+git clone https://github.com/rickyhu20/subcraft-studio.git
 cd subcraft-studio
 
 cd backend && uv sync && cd ..
