@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     var backendProcess: Process?
@@ -16,8 +16,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         ensureBackendAndLoad()
     }
 
+    // Standard macOS app behavior: closing the window keeps the app resident in the Dock;
+    // only Cmd+Q / Quit Menu / Dock Quit actually terminates the app.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
+    }
+
+    // Reopen the main window immediately when clicking the Dock icon or launching again
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
         return true
+    }
+
+    // Intercept red traffic-light close button (✕) & Cmd+W: pause media audio and hide window instead of destroying WKWebView
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        webView?.evaluateJavaScript(
+            "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});",
+            completionHandler: nil
+        )
+        sender.orderOut(nil)
+        return false
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let dockMenu = NSMenu()
+        let openItem = NSMenuItem(title: "显示主窗口", action: #selector(showMainWindow), keyEquivalent: "")
+        openItem.target = self
+        dockMenu.addItem(openItem)
+        return dockMenu
+    }
+
+    @objc private func showMainWindow() {
+        guard let win = window else { return }
+        if win.isMiniaturized {
+            win.deminiaturize(nil)
+        }
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -33,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "关于 SubCraft Studio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "隐藏 SubCraft Studio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "退出 SubCraft Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
@@ -66,6 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let winMenuItem = NSMenuItem()
         mainMenu.addItem(winMenuItem)
         let winMenu = NSMenu(title: "窗口")
+        let showItem = NSMenuItem(title: "显示主窗口", action: #selector(showMainWindow), keyEquivalent: "0")
+        showItem.target = self
+        winMenu.addItem(showItem)
+        winMenu.addItem(NSMenuItem.separator())
         winMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         winMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         winMenuItem.submenu = winMenu
@@ -96,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             defer: false
         )
         window.title = "SubCraft Studio"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
         window.minSize = NSSize(width: 1024, height: 660)
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(calibratedRed: 0.106, green: 0.094, blue: 0.082, alpha: 1.0)
