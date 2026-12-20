@@ -443,10 +443,11 @@ export const ModalsAndToasts: React.FC = () => {
           model: mode === 'local' ? localModel : cloudModel,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      const msg = data.message || data.detail || `请求异常 (HTTP ${res.status})`;
       const prefix = data.ok ? '✓ ' : '✕ ';
-      if (mode === 'local') setLocalTestMsg(prefix + data.message);
-      else setCloudTestMsg(prefix + data.message);
+      if (mode === 'local') setLocalTestMsg(prefix + msg);
+      else setCloudTestMsg(prefix + msg);
     } catch {
       if (mode === 'local') setLocalTestMsg('✕ 连接测试请求失败');
       else setCloudTestMsg('✕ 连接测试请求失败');
@@ -469,8 +470,9 @@ export const ModalsAndToasts: React.FC = () => {
           model: cloudAsrModel,
         }),
       });
-      const data = await res.json();
-      setAsrTestMsg((data.ok ? '✓ ' : '✕ ') + data.message);
+      const data = await res.json().catch(() => ({}));
+      const msg = data.message || data.detail || `请求异常 (HTTP ${res.status})`;
+      setAsrTestMsg((data.ok ? '✓ ' : '✕ ') + msg);
     } catch {
       setAsrTestMsg('✕ 语音接口连接测试失败');
     } finally {
@@ -1197,15 +1199,15 @@ export const ModalsAndToasts: React.FC = () => {
                           )}
 
                           <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[11px] text-[var(--app-muted)]">
-                                语音识别 API Key（若与上方云端大模型同服务商可留空自动复用）
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[11px] text-[var(--app-muted)] truncate">
+                                语音识别 API Key（同服务商可留空复用）
                               </label>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => setShowCloudAsrUrlEdit((v) => !v)}
-                                  className="text-[11px] text-[var(--app-muted)] hover:text-[var(--app-text)] bg-transparent border-0 cursor-pointer"
+                                  className="text-[11px] text-[var(--app-muted)] hover:text-[var(--app-text)] bg-transparent border-0 cursor-pointer whitespace-nowrap shrink-0"
                                 >
                                   {showCloudAsrUrlEdit ? '收起地址' : '自定义地址'}
                                 </button>
@@ -1218,7 +1220,7 @@ export const ModalsAndToasts: React.FC = () => {
                                     borderColor: 'var(--app-border-strong)',
                                     color: 'var(--app-accent-text)',
                                   }}
-                                  className="px-2.5 py-1 rounded-lg border text-[11.5px] cursor-pointer inline-flex items-center gap-1"
+                                  className="px-2.5 py-1 rounded-lg border text-[11.5px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                                 >
                                   {testingAsr && <Loader2 size={11} className="animate-spin" />}
                                   <span>测试语音接口</span>
