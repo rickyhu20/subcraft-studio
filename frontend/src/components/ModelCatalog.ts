@@ -333,8 +333,20 @@ export const CLOUD_PROVIDERS: ProviderCatalogItem[] = [
   },
 ];
 
-// 9 款主流云端语音识别 (Speech-to-Text / ASR) 服务商（零本机算力占用，兼容 /audio/transcriptions）
+// 10 款主流云端语音识别 (Speech-to-Text / ASR) 服务商（零本机算力占用）
 export const CLOUD_ASR_PROVIDERS: ProviderCatalogItem[] = [
+  {
+    id: 'doubao_asr',
+    name: '豆包语音识别大模型 (火山引擎)',
+    badge: '国内直连极速版 · 单 API Key · 精准时间轴',
+    baseUrl: 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash',
+    models: [
+      { id: 'volc.bigasr.auc_turbo', desc: '豆包录音文件识别大模型 · 极速版 (默认推荐)' },
+      { id: 'volc.seedasr.auc_turbo', desc: '豆包 Seed-ASR 2.0 · 极速版' },
+      { id: 'volc.bigasr.auc', desc: '豆包录音文件识别大模型 · 标准资源 ID' },
+      { id: 'volc.seedasr.auc', desc: '豆包 Seed-ASR 2.0 · 标准资源 ID' },
+    ],
+  },
   {
     id: 'groq_asr',
     name: 'Groq Cloud (极速 Whisper)',

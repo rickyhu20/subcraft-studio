@@ -1,7 +1,9 @@
 import asyncio
+import base64
 import os
 import re
 import subprocess
+import uuid
 import wave
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -402,6 +404,97 @@ def _detect_utterance_windows_for_json_asr(
     return final_windows
 
 
+def _is_doubao_speech_asr(model_name: str, base_url: str) -> bool:
+    return "openspeech.bytedance.com" in (base_url or "").lower() or (model_name or "").lower().startswith("volc.")
+
+
+async def _call_doubao_flash_asr_api(
+    client: httpx.AsyncClient,
+    base_url: str,
+    api_key: str,
+    model_name: str,
+    mp3_bytes: bytes,
+) -> Dict[str, Any]:
+    """
+    Call Volcengine Doubao Speech Large Model Flash ASR (`recognize/flash`) using single `X-Api-Key` header.
+    Returns normalized {"segments": [{"start": float_sec, "end": float_sec, "text": str}], "text": str}.
+    """
+    doubao_url = (
+        base_url
+        if "/api/v3/" in base_url
+        else "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    )
+    resource_id = model_name if model_name.startswith("volc.") else "volc.bigasr.auc_turbo"
+    audio_b64 = base64.b64encode(mp3_bytes).decode("ascii")
+
+    for attempt in range(3):
+        headers: Dict[str, str] = {
+            "X-Api-Resource-Id": resource_id,
+            "X-Api-Request-Id": str(uuid.uuid4()),
+            "X-Api-Sequence": "-1",
+            "Content-Type": "application/json",
+        }
+        if ":" in api_key or "|" in api_key:
+            sep = ":" if ":" in api_key else "|"
+            app_id, acc_tok = api_key.split(sep, 1)
+            headers["X-Api-App-Key"] = app_id.strip()
+            headers["X-Api-Access-Key"] = acc_tok.strip()
+        else:
+            headers["X-Api-Key"] = api_key
+
+        payload = {
+            "user": {"uid": "subcraft_studio"},
+            "audio": {
+                "format": "mp3",
+                "data": audio_b64,
+            },
+            "request": {
+                "model_name": "bigmodel",
+                "enable_itn": True,
+                "enable_punc": True,
+                "show_utterances": True,
+            },
+        }
+        try:
+            resp = await client.post(doubao_url, headers=headers, json=payload)
+            api_code = resp.headers.get("X-Api-Status-Code", "")
+            api_msg = resp.headers.get("X-Api-Message", "")
+
+            # 20000003 indicates silent audio clip with no speech
+            if api_code == "20000003":
+                return {"segments": [], "text": ""}
+
+            if (resp.status_code in (429, 500, 502, 503, 504) or api_code.startswith("550")) and attempt < 2:
+                await asyncio.sleep(1.8 * (attempt + 1))
+                continue
+
+            if resp.status_code >= 400 or (api_code and api_code != "20000000"):
+                detail = api_msg or resp.text[:260]
+                raise RuntimeError(f"豆包语音识别请求失败 ({api_code or resp.status_code})：{detail}")
+
+            body = resp.json()
+            result_obj = body.get("result") if isinstance(body.get("result"), dict) else body
+            utterances = result_obj.get("utterances") if isinstance(result_obj, dict) else None
+            segments: List[Dict[str, Any]] = []
+            if isinstance(utterances, list):
+                for utt in utterances:
+                    txt = (utt.get("text") or "").strip()
+                    if not txt:
+                        continue
+                    st_sec = float(utt.get("start_time", 0)) / 1000.0
+                    en_sec = float(utt.get("end_time", 0)) / 1000.0
+                    segments.append({"start": st_sec, "end": max(st_sec + 0.4, en_sec), "text": txt})
+            full_text = (result_obj.get("text") or "") if isinstance(result_obj, dict) else ""
+            return {"segments": segments, "text": full_text}
+        except httpx.RequestError as exc:
+            if attempt < 2:
+                await asyncio.sleep(1.5 * (attempt + 1))
+                continue
+            raise RuntimeError(f"连接豆包语音识别服务失败：{exc}") from exc
+
+    raise RuntimeError("豆包语音识别重试超限，请检查网络或 API Key / 资源权限。")
+
+
 def _model_prefers_json_only(model_name: str, base_url: str) -> bool:
     m = (model_name or "").lower()
     b = (base_url or "").lower()
@@ -499,7 +592,8 @@ async def _transcribe_cloud_asr(
         if audio_array.size == 0:
             return ([], "")
 
-        use_json_utterances = _model_prefers_json_only(model_name, base_url)
+        is_doubao = _is_doubao_speech_asr(model_name, base_url)
+        use_json_utterances = (not is_doubao) and _model_prefers_json_only(model_name, base_url)
         if use_json_utterances:
             windows = await asyncio.to_thread(_detect_utterance_windows_for_json_asr, audio_array)
             concurrency = 4
@@ -526,15 +620,24 @@ async def _transcribe_cloud_asr(
                     mp3_bytes = await asyncio.to_thread(
                         _encode_pcm_slice_to_mp3_bytes, audio_array[st_sample:en_sample]
                     )
-                    data = await _call_cloud_transcription_api(
-                        client=client,
-                        endpoint=endpoint,
-                        api_key=api_key,
-                        model_name=model_name,
-                        mp3_bytes=mp3_bytes,
-                        lang_hint=lang_hint,
-                        want_verbose_json=not use_json_utterances,
-                    )
+                    if is_doubao:
+                        data = await _call_doubao_flash_asr_api(
+                            client=client,
+                            base_url=base_url,
+                            api_key=api_key,
+                            model_name=model_name,
+                            mp3_bytes=mp3_bytes,
+                        )
+                    else:
+                        data = await _call_cloud_transcription_api(
+                            client=client,
+                            endpoint=endpoint,
+                            api_key=api_key,
+                            model_name=model_name,
+                            mp3_bytes=mp3_bytes,
+                            lang_hint=lang_hint,
+                            want_verbose_json=not use_json_utterances,
+                        )
 
                     offset_sec = st_sample / float(SAMPLE_RATE)
                     clip_start_ms = max(0, int(round(offset_sec * 1000)))

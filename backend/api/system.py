@@ -1,7 +1,9 @@
 import asyncio
+import base64
 import io
 import shutil
 import subprocess
+import uuid
 import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -348,8 +350,68 @@ async def test_cloud_asr_connection(payload: TestAsrPayload) -> Dict[str, Any]:
     if not raw_key:
         return {"ok": False, "model": model_name, "message": "请先填写云端语音识别服务商的 API Key"}
 
-    endpoint = base_url if base_url.endswith("/audio/transcriptions") else f"{base_url}/audio/transcriptions"
     wav_bytes = _build_tiny_test_wav_bytes()
+
+    # Native Volcengine Doubao Speech Flash ASR (single X-Api-Key auth)
+    is_doubao = "openspeech.bytedance.com" in base_url.lower() or model_name.lower().startswith("volc.")
+    if is_doubao:
+        doubao_url = (
+            base_url
+            if "/api/v3/" in base_url
+            else "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+        )
+        resource_id = model_name if model_name.startswith("volc.") else "volc.bigasr.auc_turbo"
+        headers: Dict[str, str] = {
+            "X-Api-Resource-Id": resource_id,
+            "X-Api-Request-Id": str(uuid.uuid4()),
+            "X-Api-Sequence": "-1",
+            "Content-Type": "application/json",
+        }
+        if ":" in raw_key or "|" in raw_key:
+            sep = ":" if ":" in raw_key else "|"
+            app_id, acc_tok = raw_key.split(sep, 1)
+            headers["X-Api-App-Key"] = app_id.strip()
+            headers["X-Api-Access-Key"] = acc_tok.strip()
+        else:
+            headers["X-Api-Key"] = raw_key
+
+        payload_json = {
+            "user": {"uid": "subcraft_studio"},
+            "audio": {
+                "format": "wav",
+                "rate": 16000,
+                "bits": 16,
+                "channel": 1,
+                "data": base64.b64encode(wav_bytes).decode("ascii"),
+            },
+            "request": {
+                "model_name": "bigmodel",
+                "enable_itn": True,
+                "enable_punc": True,
+                "show_utterances": True,
+            },
+        }
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post(doubao_url, headers=headers, json=payload_json)
+                api_code = resp.headers.get("X-Api-Status-Code", "")
+                api_msg = resp.headers.get("X-Api-Message", "")
+                if resp.status_code >= 400 or (api_code and api_code not in ("20000000", "20000003")):
+                    detail = api_msg or resp.text[:240]
+                    return {
+                        "ok": False,
+                        "model": resource_id,
+                        "message": f"豆包语音鉴权或资源检查未通过 ({api_code or resp.status_code})：{detail}",
+                    }
+                return {
+                    "ok": True,
+                    "model": resource_id,
+                    "message": f"豆包语音识别大模型连通正常（资源：{resource_id}）",
+                }
+        except Exception as exc:
+            return {"ok": False, "model": resource_id, "message": str(exc)}
+
+    endpoint = base_url if base_url.endswith("/audio/transcriptions") else f"{base_url}/audio/transcriptions"
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
