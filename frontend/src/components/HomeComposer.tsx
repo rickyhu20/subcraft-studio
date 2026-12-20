@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
+  Cloud,
+  Cpu,
   FileText,
   Link2,
   Upload,
@@ -8,7 +10,7 @@ import {
 } from 'lucide-react';
 import { tKey } from '../i18n/translations';
 import { useStudioStore } from '../store/useStudioStore';
-import { LlmMode } from '../types/studio';
+import { AsrMode, LlmMode } from '../types/studio';
 import {
   LanguagePillPicker,
   TARGET_LANGUAGES,
@@ -19,6 +21,7 @@ export const HomeComposer: React.FC = () => {
     presets,
     profile,
     health,
+    updateProfile,
     setSettingsOpen,
     pushToast,
     pollTasks,
@@ -32,6 +35,7 @@ export const HomeComposer: React.FC = () => {
   const [videoFiles, setVideoFiles] = useState<File[]>([]);
   const [subFile, setSubFile] = useState<File | null>(null);
   const [targetLang, setTargetLang] = useState('zh-CN');
+  const [asrMode, setAsrMode] = useState<AsrMode>(profile?.asr_mode || 'local');
   const [llmMode, setLlmMode] = useState<LlmMode>(profile?.default_llm_mode || 'local');
   const [presetId, setPresetId] = useState(profile?.default_preset_id || 'preset_cinema');
   const [isDragging, setIsDragging] = useState(false);
@@ -43,9 +47,10 @@ export const HomeComposer: React.FC = () => {
   React.useEffect(() => {
     if (profile) {
       setLlmMode(profile.default_llm_mode || 'local');
+      setAsrMode(profile.asr_mode || 'local');
       if (profile.default_preset_id) setPresetId(profile.default_preset_id);
     }
-  }, [profile?.default_llm_mode, profile?.default_preset_id]);
+  }, [profile?.default_llm_mode, profile?.asr_mode, profile?.default_preset_id]);
 
   const parsedUrls = urlsText
     .split(/[\r\n]+/)
@@ -86,6 +91,12 @@ export const HomeComposer: React.FC = () => {
       }
     }
 
+    if (asrMode === 'cloud' && !subFile && profile && !profile.has_cloud_asr_api_key) {
+      pushToast('info', '请先配置云端语音识别 API Key（推荐 Groq 或硅基流动，零电脑算力负担）');
+      setSettingsOpen(true, 'models');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const buildFormData = () => {
@@ -93,6 +104,7 @@ export const HomeComposer: React.FC = () => {
         fd.append('urls_text', urlsText);
         fd.append('source_lang', 'auto');
         fd.append('target_lang', targetLang);
+        fd.append('asr_mode', asrMode);
         fd.append('llm_mode', llmMode);
         fd.append(
           'llm_model',
@@ -347,6 +359,31 @@ export const HomeComposer: React.FC = () => {
                 searchPlaceholder={tKey(lang, 'searchLangPlaceholder')}
                 accentHighlight
               />
+
+              <button
+                type="button"
+                title="点击切换「云端语音识别 API（不占电脑性能）」与「本地离线 Whisper」"
+                onClick={async () => {
+                  const next: AsrMode = asrMode === 'cloud' ? 'local' : 'cloud';
+                  setAsrMode(next);
+                  await updateProfile({ asr_mode: next });
+                  if (next === 'cloud' && profile && !profile.has_cloud_asr_api_key) {
+                    pushToast('info', '已切换至云端语音识别，请填写语音服务商 API Key 保存即可');
+                    setSettingsOpen(true, 'models');
+                  }
+                }}
+                style={{
+                  borderColor:
+                    asrMode === 'cloud' ? 'var(--app-accent-border)' : 'var(--app-border)',
+                  backgroundColor:
+                    asrMode === 'cloud' ? 'var(--app-accent-soft)' : 'transparent',
+                  color: asrMode === 'cloud' ? 'var(--app-accent-text)' : 'var(--app-muted)',
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs cursor-pointer transition whitespace-nowrap hover:opacity-90"
+              >
+                {asrMode === 'cloud' ? <Cloud size={12} /> : <Cpu size={12} />}
+                <span>语音: {asrMode === 'cloud' ? '云端 API' : '本地离线'}</span>
+              </button>
 
               <div
                 style={{ borderColor: 'var(--app-border)' }}

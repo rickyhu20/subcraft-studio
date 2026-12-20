@@ -173,12 +173,15 @@ class SerialQueueWorker:
                     else:
                         await self._update_task(task_id, status="transcribing", progress=pct)
 
+                effective_asr_mode = (task.get("asr_mode") or profile.get("asr_mode") or "local").strip() or "local"
                 cues, detected_lang = await transcribe_video_audio(
                     video_path,
                     task_id,
                     profile.get("whisper_model") or "base",
                     task.get("source_lang") or "auto",
                     asr_prog,
+                    asr_mode=effective_asr_mode,
+                    profile=profile,
                 )
                 if not cues:
                     raise RuntimeError("未在视频音轨中识别到有效人声对白，请确认视频包含语音或手动上传字幕文件。")

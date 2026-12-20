@@ -1,6 +1,7 @@
 export type DisplayMode = 'bilingual' | 'target_only' | 'source_only';
 export type BilingualOrder = 'target_top' | 'source_top';
 export type LlmMode = 'local' | 'cloud';
+export type AsrMode = 'local' | 'cloud';
 export type UiLanguage = 'zh-CN' | 'en' | 'es' | 'ja';
 export type ThemeMode = 'warm' | 'obsidian' | 'light';
 
@@ -70,6 +71,7 @@ export interface VideoTask {
   error_message: string | null;
   source_lang: string;
   target_lang: string;
+  asr_mode?: AsrMode | '';
   llm_mode: LlmMode;
   llm_model: string;
   cues: SubtitleCue[];
@@ -104,6 +106,11 @@ export interface WorkspaceProfile {
   cloud_api_model: string;
   default_llm_mode: LlmMode;
   whisper_model: string;
+  asr_mode: AsrMode;
+  cloud_asr_base_url: string;
+  cloud_asr_api_key_masked: string;
+  has_cloud_asr_api_key: boolean;
+  cloud_asr_model: string;
   cookies_browser: string;
   default_preset_id: string;
   auto_synthesize_default: boolean;

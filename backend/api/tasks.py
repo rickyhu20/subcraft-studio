@@ -75,6 +75,7 @@ async def import_tasks(
     urls_text: str = Form(""),
     source_lang: str = Form("auto"),
     target_lang: str = Form("zh-CN"),
+    asr_mode: str = Form(""),
     llm_mode: str = Form("local"),
     llm_model: str = Form(""),
     preset_id: str = Form("preset_cinema"),
@@ -141,10 +142,10 @@ async def import_tasks(
                 INSERT INTO video_tasks (
                     id, title, source_type, source_url, video_path, uploaded_sub_path,
                     duration_sec, width, height, status, progress,
-                    source_lang, target_lang, llm_mode, llm_model,
+                    source_lang, target_lang, asr_mode, llm_mode, llm_model,
                     cues_json, style_config_json, export_options_json,
                     auto_synthesize, created_at, updated_at
-                ) VALUES (?, ?, 'local', NULL, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, 'local', NULL, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     task_id,
@@ -156,6 +157,7 @@ async def import_tasks(
                     h,
                     source_lang,
                     target_lang,
+                    asr_mode.strip(),
                     llm_mode,
                     llm_model,
                     json.dumps(use_cues, ensure_ascii=False),
@@ -180,10 +182,10 @@ async def import_tasks(
                 INSERT INTO video_tasks (
                     id, title, source_type, source_url, video_path, uploaded_sub_path,
                     duration_sec, width, height, status, progress,
-                    source_lang, target_lang, llm_mode, llm_model,
+                    source_lang, target_lang, asr_mode, llm_mode, llm_model,
                     cues_json, style_config_json, export_options_json,
                     auto_synthesize, created_at, updated_at
-                ) VALUES (?, ?, 'youtube', ?, NULL, ?, 0, 1920, 1080, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, 'youtube', ?, NULL, ?, 0, 1920, 1080, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     task_id,
@@ -192,6 +194,7 @@ async def import_tasks(
                     use_sub,
                     source_lang,
                     target_lang,
+                    asr_mode.strip(),
                     llm_mode,
                     llm_model,
                     json.dumps(use_cues, ensure_ascii=False),
@@ -435,13 +438,24 @@ async def retry_failed_task(task_id: str) -> Dict[str, Any]:
 
     conn = await get_db()
     try:
+        cur = await conn.execute(
+            "SELECT asr_mode, default_llm_mode, local_llm_model, cloud_api_model FROM workspace_profile WHERE id = 1"
+        )
+        prof = await cur.fetchone()
+        latest_asr = (prof["asr_mode"] if prof and prof["asr_mode"] else "")
+        latest_llm_mode = (prof["default_llm_mode"] if prof and prof["default_llm_mode"] else task["llm_mode"])
+        latest_llm_model = (
+            (prof["cloud_api_model"] if latest_llm_mode == "cloud" else prof["local_llm_model"])
+            if prof
+            else task["llm_model"]
+        )
         await conn.execute(
             """
             UPDATE video_tasks
-            SET status = ?, progress = 0, error_message = NULL, updated_at = ?
+            SET status = ?, progress = 0, asr_mode = ?, llm_mode = ?, llm_model = ?, error_message = NULL, updated_at = ?
             WHERE id = ?
             """,
-            (next_status, utc_now_iso(), task_id),
+            (next_status, latest_asr, latest_llm_mode, latest_llm_model, utc_now_iso(), task_id),
         )
         await conn.commit()
     finally:

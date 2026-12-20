@@ -332,3 +332,92 @@ export const CLOUD_PROVIDERS: ProviderCatalogItem[] = [
     models: [],
   },
 ];
+
+// 9 款主流云端语音识别 (Speech-to-Text / ASR) 服务商（零本机算力占用，兼容 /audio/transcriptions）
+export const CLOUD_ASR_PROVIDERS: ProviderCatalogItem[] = [
+  {
+    id: 'groq_asr',
+    name: 'Groq Cloud (极速 Whisper)',
+    badge: '强烈推荐 · 200x 实时极速 · 含免费额度',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    models: [
+      { id: 'whisper-large-v3-turbo', desc: 'Whisper Large v3 Turbo (长视频几十秒转完 · 首选)' },
+      { id: 'whisper-large-v3', desc: 'Whisper Large v3 (旗舰最高精度 · 99+ 语种)' },
+    ],
+  },
+  {
+    id: 'siliconflow_asr',
+    name: '硅基流动 SiliconFlow',
+    badge: '国内直连免魔法 · SenseVoice 极速免费',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    models: [
+      { id: 'FunAudioLLM/SenseVoiceSmall', desc: '阿里通义 SenseVoiceSmall (免费极速 · 中英日韩粤)' },
+      { id: 'TeleAI/TeleSpeechASR', desc: '电信星辰 TeleSpeechASR (中文与多方言识别)' },
+    ],
+  },
+  {
+    id: 'openai_asr',
+    name: 'OpenAI 官方语音 API',
+    badge: '官方原生 Whisper / GPT-4o 语音转写',
+    baseUrl: 'https://api.openai.com/v1',
+    models: [
+      { id: 'whisper-1', desc: 'Whisper-1 (精准时间轴分段 · 稳定主力)' },
+      { id: 'gpt-4o-mini-transcribe', desc: 'GPT-4o Mini Transcribe (新一代轻量高速转写)' },
+      { id: 'gpt-4o-transcribe', desc: 'GPT-4o Transcribe (旗舰高精度语音转写)' },
+    ],
+  },
+  {
+    id: '302ai_asr',
+    name: '302.AI (国内直连网关)',
+    badge: '国内直连调用 OpenAI Whisper',
+    baseUrl: 'https://api.302.ai/v1',
+    models: [
+      { id: 'whisper-1', desc: 'Whisper-1 (国内直连分段识别)' },
+      { id: 'gpt-4o-mini-transcribe', desc: 'GPT-4o Mini Transcribe' },
+    ],
+  },
+  {
+    id: 'aihubmix_asr',
+    name: 'AiHubMix (国内直连网关)',
+    badge: '国内直连支持 Whisper Turbo',
+    baseUrl: 'https://aihubmix.com/v1',
+    models: [
+      { id: 'whisper-large-v3-turbo', desc: 'Whisper Large v3 Turbo (极速高性价比)' },
+      { id: 'whisper-1', desc: 'OpenAI Whisper-1' },
+    ],
+  },
+  {
+    id: 'deepinfra_asr',
+    name: 'DeepInfra',
+    badge: '海外高性价比 Whisper 云推理',
+    baseUrl: 'https://api.deepinfra.com/v1/openai',
+    models: [
+      { id: 'openai/whisper-large-v3-turbo', desc: 'Whisper Large v3 Turbo' },
+      { id: 'openai/whisper-large-v3', desc: 'Whisper Large v3' },
+    ],
+  },
+  {
+    id: 'fireworks_asr',
+    name: 'Fireworks AI',
+    badge: '低延迟专用语音云',
+    baseUrl: 'https://audio-prod.us-virginia-1.direct.fireworks.ai/v1',
+    models: [
+      { id: 'whisper-v3-turbo', desc: 'Whisper v3 Turbo' },
+      { id: 'whisper-v3', desc: 'Whisper v3' },
+    ],
+  },
+  {
+    id: 'lemonfox_asr',
+    name: 'Lemonfox.ai',
+    badge: '超低价兼容 Whisper 接口',
+    baseUrl: 'https://api.lemonfox.ai/v1',
+    models: [{ id: 'whisper-1', desc: 'Whisper v3 兼容模型' }],
+  },
+  {
+    id: 'custom_asr',
+    name: '自定义 OpenAI 兼容语音接口',
+    badge: '任意支持 /audio/transcriptions 的网关',
+    baseUrl: '',
+    models: [],
+  },
+];

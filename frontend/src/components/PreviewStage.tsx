@@ -408,7 +408,11 @@ export const PreviewStage: React.FC<{ task: VideoTask }> = ({ task }) => {
               <span>
                 {task.status === 'downloading' && `正在拉取在线视频 ${task.progress}%`}
                 {task.status === 'transcribing' &&
-                  `Whisper 本地语音识别中 ${task.progress}%${
+                  `${
+                    (task.asr_mode || profile?.asr_mode) === 'cloud'
+                      ? '云端 API 极速语音识别中'
+                      : 'Whisper 本地语音识别中'
+                  } ${task.progress}%${
                     task.cues.length > 0 ? `（已识别 ${task.cues.length} 句）` : ''
                   }`}
                 {task.status === 'translating' && `正在翻译双语字幕 ${task.progress}%`}

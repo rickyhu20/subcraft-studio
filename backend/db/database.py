@@ -178,6 +178,10 @@ async def init_db(reset_stale_tasks: bool = True) -> None:
                 cloud_api_model TEXT NOT NULL,
                 default_llm_mode TEXT DEFAULT 'local',
                 whisper_model TEXT DEFAULT 'base',
+                asr_mode TEXT DEFAULT 'local',
+                cloud_asr_base_url TEXT DEFAULT 'https://api.groq.com/openai/v1',
+                cloud_asr_api_key TEXT DEFAULT '',
+                cloud_asr_model TEXT DEFAULT 'whisper-large-v3-turbo',
                 cookies_browser TEXT DEFAULT '',
                 default_preset_id TEXT DEFAULT 'preset_cinema',
                 auto_synthesize_default INTEGER DEFAULT 0,
@@ -197,6 +201,19 @@ async def init_db(reset_stale_tasks: bool = True) -> None:
         await _safe_add_column(conn, "workspace_profile", "theme_mode TEXT DEFAULT 'warm'")
         await _safe_add_column(conn, "workspace_profile", "accent_color TEXT DEFAULT '#F59E0B'")
         await _safe_add_column(conn, "workspace_profile", "custom_export_dir TEXT DEFAULT ''")
+        await _safe_add_column(conn, "workspace_profile", "asr_mode TEXT DEFAULT 'local'")
+        await _safe_add_column(
+            conn,
+            "workspace_profile",
+            "cloud_asr_base_url TEXT DEFAULT 'https://api.groq.com/openai/v1'",
+        )
+        await _safe_add_column(conn, "workspace_profile", "cloud_asr_api_key TEXT DEFAULT ''")
+        await _safe_add_column(
+            conn,
+            "workspace_profile",
+            "cloud_asr_model TEXT DEFAULT 'whisper-large-v3-turbo'",
+        )
+        await _safe_add_column(conn, "video_tasks", "asr_mode TEXT DEFAULT ''")
 
         now = utc_now_iso()
         for preset in BUILTIN_PRESETS:

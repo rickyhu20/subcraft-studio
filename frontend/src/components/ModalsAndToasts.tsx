@@ -19,8 +19,9 @@ import {
 import { GITHUB_REPO_URL } from '../config';
 import { applyThemeTokensToDOM, tKey } from '../i18n/translations';
 import { useStudioStore } from '../store/useStudioStore';
-import { SettingsTab, ThemeMode, UiLanguage } from '../types/studio';
+import { AsrMode, SettingsTab, ThemeMode, UiLanguage } from '../types/studio';
 import {
+  CLOUD_ASR_PROVIDERS,
   CLOUD_PROVIDERS,
   LOCAL_PROVIDERS,
   ModelOption,
@@ -268,6 +269,14 @@ export const ModalsAndToasts: React.FC = () => {
 
   const [defaultMode, setDefaultMode] = useState<'local' | 'cloud'>('local');
   const [whisperModel, setWhisperModel] = useState('base');
+  const [asrMode, setAsrMode] = useState<AsrMode>('local');
+  const [cloudAsrProviderId, setCloudAsrProviderId] = useState('groq_asr');
+  const [cloudAsrUrl, setCloudAsrUrl] = useState('https://api.groq.com/openai/v1');
+  const [cloudAsrKey, setCloudAsrKey] = useState('');
+  const [cloudAsrModel, setCloudAsrModel] = useState('whisper-large-v3-turbo');
+  const [showCloudAsrUrlEdit, setShowCloudAsrUrlEdit] = useState(false);
+  const [testingAsr, setTestingAsr] = useState(false);
+  const [asrTestMsg, setAsrTestMsg] = useState<string | null>(null);
   const [cookiesBrowser, setCookiesBrowser] = useState('');
 
   const [customExportDir, setCustomExportDir] = useState('');
@@ -324,10 +333,21 @@ export const ModalsAndToasts: React.FC = () => {
       setCloudModel(profile.cloud_api_model || 'deepseek-chat');
       setDefaultMode(profile.default_llm_mode || 'local');
       setWhisperModel(profile.whisper_model || 'base');
+      setAsrMode(profile.asr_mode || 'local');
+      const savedAsrUrl = profile.cloud_asr_base_url || 'https://api.groq.com/openai/v1';
+      setCloudAsrUrl(savedAsrUrl);
+      const matchedAsrProv = CLOUD_ASR_PROVIDERS.find(
+        (p) => p.id !== 'custom_asr' && p.baseUrl === savedAsrUrl
+      );
+      setCloudAsrProviderId(matchedAsrProv ? matchedAsrProv.id : 'custom_asr');
+      setShowCloudAsrUrlEdit(!matchedAsrProv);
+      setCloudAsrKey(profile.cloud_asr_api_key_masked || '');
+      setCloudAsrModel(profile.cloud_asr_model || 'whisper-large-v3-turbo');
       setCookiesBrowser(profile.cookies_browser || '');
       setCustomExportDir(profile.custom_export_dir || '');
       setLocalTestMsg(null);
       setCloudTestMsg(null);
+      setAsrTestMsg(null);
       refreshHealth();
       fetchStorageInfo();
     }
@@ -367,6 +387,10 @@ export const ModalsAndToasts: React.FC = () => {
       cloud_api_model: cloudModel,
       default_llm_mode: defaultMode,
       whisper_model: whisperModel,
+      asr_mode: asrMode,
+      cloud_asr_base_url: cloudAsrUrl,
+      cloud_asr_api_key: cloudAsrKey,
+      cloud_asr_model: cloudAsrModel,
       cookies_browser: cookiesBrowser,
       custom_export_dir: customExportDir,
     });
@@ -429,6 +453,28 @@ export const ModalsAndToasts: React.FC = () => {
     } finally {
       if (mode === 'local') setTestingLocal(false);
       else setTestingCloud(false);
+    }
+  };
+
+  const handleTestCloudAsr = async () => {
+    setTestingAsr(true);
+    setAsrTestMsg(null);
+    try {
+      const res = await fetch('/api/system/test-asr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base_url: cloudAsrUrl,
+          api_key: cloudAsrKey,
+          model: cloudAsrModel,
+        }),
+      });
+      const data = await res.json();
+      setAsrTestMsg((data.ok ? '✓ ' : '✕ ') + data.message);
+    } catch {
+      setAsrTestMsg('✕ 语音接口连接测试失败');
+    } finally {
+      setTestingAsr(false);
     }
   };
 
@@ -1014,45 +1060,251 @@ export const ModalsAndToasts: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Whisper & Cookies */}
+                    {/* Speech Recognition (ASR): Cloud API vs Local Whisper */}
                     <div
                       style={{
                         backgroundColor: 'var(--app-card)',
-                        borderColor: 'var(--app-border)',
+                        borderColor:
+                          asrMode === 'cloud' ? 'var(--app-accent-border)' : 'var(--app-border)',
                       }}
-                      className="p-3.5 rounded-2xl border space-y-2.5"
+                      className="p-4 rounded-2xl border space-y-3.5"
                     >
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[var(--app-muted)]">
-                            语音识别模型 (Whisper)
-                          </label>
-                          <ScrollSelect
-                            value={whisperModel}
-                            options={[
-                              { value: 'base', label: 'base', sub: '轻量极速 · 日常多语种推荐' },
-                              { value: 'small', label: 'small', sub: '均衡准确 · 跨语种识别更稳' },
-                              { value: 'medium', label: 'medium', sub: '高精度复杂口音与小语种识别' },
-                            ]}
-                            onChange={(val) => setWhisperModel(val)}
-                          />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-[var(--app-text)]">
+                            语音识别引擎（无原生字幕时提取原声对白）
+                          </div>
+                          <div className="text-[11px] text-[var(--app-muted)] mt-0.5">
+                            电脑跑不动本地模型或处理长视频时，强烈建议切换为「云端语音识别 API」（零本机 CPU 负担）
+                          </div>
                         </div>
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[var(--app-muted)]">
-                            在线平台辅助 Cookies (YouTube / B站 / X 等)
-                          </label>
-                          <ScrollSelect
-                            value={cookiesBrowser}
-                            options={[
-                              { value: '', label: '默认直连', sub: '公开视频无需读取浏览器' },
-                              { value: 'chrome', label: 'Chrome 浏览器', sub: '受限视频自动回退读取' },
-                              { value: 'safari', label: 'Safari 浏览器', sub: '受限视频自动回退读取' },
-                              { value: 'edge', label: 'Edge 浏览器', sub: '受限视频自动回退读取' },
-                            ]}
-                            onChange={(val) => setCookiesBrowser(val)}
-                          />
+
+                        <div
+                          style={{
+                            backgroundColor: 'var(--app-input)',
+                            borderColor: 'var(--app-border-strong)',
+                          }}
+                          className="inline-flex rounded-xl p-0.5 border"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setAsrMode('cloud')}
+                            style={
+                              asrMode === 'cloud'
+                                ? {
+                                    backgroundColor: 'var(--app-accent)',
+                                    color: 'var(--app-accent-fg)',
+                                  }
+                                : undefined
+                            }
+                            className="px-3 py-1.5 rounded-[9px] text-xs font-semibold cursor-pointer border-0 transition bg-transparent text-[var(--app-muted)]"
+                          >
+                            云端语音 API（极速免算力）
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAsrMode('local')}
+                            style={
+                              asrMode === 'local'
+                                ? {
+                                    backgroundColor: 'var(--app-accent)',
+                                    color: 'var(--app-accent-fg)',
+                                  }
+                                : undefined
+                            }
+                            className="px-3 py-1.5 rounded-[9px] text-xs font-semibold cursor-pointer border-0 transition bg-transparent text-[var(--app-muted)]"
+                          >
+                            本地离线 Whisper
+                          </button>
                         </div>
                       </div>
+
+                      {asrMode === 'cloud' ? (
+                        <div className="space-y-3 pt-1">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[11px] text-[var(--app-muted)]">
+                                云端语音服务商（上下滚动选择）
+                              </label>
+                              <ScrollSelect
+                                value={cloudAsrProviderId}
+                                options={CLOUD_ASR_PROVIDERS.map((p) => ({
+                                  value: p.id,
+                                  label: p.name,
+                                  sub: p.badge,
+                                }))}
+                                onChange={(pid) => {
+                                  setCloudAsrProviderId(pid);
+                                  const found = CLOUD_ASR_PROVIDERS.find((x) => x.id === pid);
+                                  if (found && pid !== 'custom_asr') {
+                                    setCloudAsrUrl(found.baseUrl);
+                                    if (found.models.length > 0) {
+                                      setCloudAsrModel(found.models[0].id);
+                                    }
+                                    setShowCloudAsrUrlEdit(false);
+                                  } else {
+                                    setShowCloudAsrUrlEdit(true);
+                                  }
+                                }}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[11px] text-[var(--app-muted)]">
+                                语音识别模型（可搜索或自定义输入）
+                              </label>
+                              <ScrollSelect
+                                value={cloudAsrModel}
+                                displayLabel={cloudAsrModel}
+                                allowCustomInput
+                                customPlaceholder="输入模型 ID (如 whisper-large-v3-turbo)…"
+                                options={(() => {
+                                  const curProv = CLOUD_ASR_PROVIDERS.find(
+                                    (p) => p.id === cloudAsrProviderId
+                                  );
+                                  const list: ModelOption[] =
+                                    curProv && curProv.models.length > 0
+                                      ? curProv.models
+                                      : CLOUD_ASR_PROVIDERS.flatMap((p) => p.models);
+                                  return list.map((m) => ({
+                                    value: m.id,
+                                    label: m.id,
+                                    sub: m.desc,
+                                  }));
+                                })()}
+                                onChange={(m) => setCloudAsrModel(m)}
+                              />
+                            </div>
+                          </div>
+
+                          {(showCloudAsrUrlEdit || cloudAsrProviderId === 'custom_asr') && (
+                            <div className="space-y-1">
+                              <label className="text-[11px] text-[var(--app-muted)]">
+                                语音 API 接口地址 (Base URL)
+                              </label>
+                              <input
+                                type="text"
+                                value={cloudAsrUrl}
+                                onChange={(e) => setCloudAsrUrl(e.target.value)}
+                                placeholder="https://api.groq.com/openai/v1"
+                                style={{
+                                  backgroundColor: 'var(--app-input)',
+                                  borderColor: 'var(--app-border-strong)',
+                                }}
+                                className="w-full px-3 py-1.5 rounded-xl border text-xs mono-num outline-none text-[var(--app-text)]"
+                              />
+                            </div>
+                          )}
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[11px] text-[var(--app-muted)]">
+                                语音识别 API Key（若与上方云端大模型同服务商可留空自动复用）
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowCloudAsrUrlEdit((v) => !v)}
+                                  className="text-[11px] text-[var(--app-muted)] hover:text-[var(--app-text)] bg-transparent border-0 cursor-pointer"
+                                >
+                                  {showCloudAsrUrlEdit ? '收起地址' : '自定义地址'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleTestCloudAsr}
+                                  disabled={testingAsr}
+                                  style={{
+                                    backgroundColor: 'var(--app-input)',
+                                    borderColor: 'var(--app-border-strong)',
+                                    color: 'var(--app-accent-text)',
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border text-[11.5px] cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  {testingAsr && <Loader2 size={11} className="animate-spin" />}
+                                  <span>测试语音接口</span>
+                                </button>
+                              </div>
+                            </div>
+                            <input
+                              type="password"
+                              value={cloudAsrKey}
+                              onChange={(e) => setCloudAsrKey(e.target.value)}
+                              placeholder="粘贴对应语音服务商 API Key (如 gsk_... 或 sk-...)"
+                              style={{
+                                backgroundColor: 'var(--app-input)',
+                                borderColor: 'var(--app-border-strong)',
+                              }}
+                              className="w-full px-3 py-1.5 rounded-xl border text-xs mono-num outline-none text-[var(--app-text)]"
+                            />
+                          </div>
+
+                          {asrTestMsg && (
+                            <div
+                              className={`text-xs ${
+                                asrTestMsg.startsWith('✓') ? 'text-emerald-500' : 'text-red-400'
+                              }`}
+                            >
+                              {asrTestMsg}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-3 pt-1">
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-[var(--app-muted)]">
+                              本地离线 Whisper 模型体积
+                            </label>
+                            <ScrollSelect
+                              value={whisperModel}
+                              options={[
+                                { value: 'tiny', label: 'tiny', sub: '超轻省资源 · 老电脑应急可用' },
+                                { value: 'base', label: 'base', sub: '轻量极速 · 日常短片推荐' },
+                                { value: 'small', label: 'small', sub: '均衡准确 · 占用算力中等' },
+                                { value: 'medium', label: 'medium', sub: '高精度 · 需较强电脑性能' },
+                              ]}
+                              onChange={(val) => setWhisperModel(val)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-[var(--app-muted)]">
+                              在线平台辅助 Cookies (YouTube / B站 / X 等)
+                            </label>
+                            <ScrollSelect
+                              value={cookiesBrowser}
+                              options={[
+                                { value: '', label: '默认直连', sub: '公开视频无需读取浏览器' },
+                                { value: 'chrome', label: 'Chrome 浏览器', sub: '受限视频自动回退读取' },
+                                { value: 'safari', label: 'Safari 浏览器', sub: '受限视频自动回退读取' },
+                                { value: 'edge', label: 'Edge 浏览器', sub: '受限视频自动回退读取' },
+                              ]}
+                              onChange={(val) => setCookiesBrowser(val)}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {asrMode === 'cloud' && (
+                        <div
+                          style={{ borderColor: 'var(--app-border)' }}
+                          className="pt-2.5 border-t flex items-center justify-between gap-3"
+                        >
+                          <span className="text-[11px] text-[var(--app-muted)]">
+                            在线平台辅助 Cookies (YouTube / B站 / X 等受限视频可选)
+                          </span>
+                          <div className="w-[210px]">
+                            <ScrollSelect
+                              value={cookiesBrowser}
+                              options={[
+                                { value: '', label: '默认直连', sub: '公开视频无需读取浏览器' },
+                                { value: 'chrome', label: 'Chrome 浏览器', sub: '受限视频自动回退读取' },
+                                { value: 'safari', label: 'Safari 浏览器', sub: '受限视频自动回退读取' },
+                                { value: 'edge', label: 'Edge 浏览器', sub: '受限视频自动回退读取' },
+                              ]}
+                              onChange={(val) => setCookiesBrowser(val)}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

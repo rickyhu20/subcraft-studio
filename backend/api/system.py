@@ -1,6 +1,8 @@
 import asyncio
+import io
 import shutil
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import httpx
@@ -174,6 +176,15 @@ async def get_profile() -> Dict[str, Any]:
         raw_key = d.get("cloud_api_key") or ""
         d["has_cloud_api_key"] = bool(raw_key.strip())
         d["cloud_api_key_masked"] = _mask_key(raw_key)
+        raw_asr_key = d.get("cloud_asr_api_key") or ""
+        d["asr_mode"] = d.get("asr_mode") or "local"
+        d["cloud_asr_base_url"] = d.get("cloud_asr_base_url") or "https://api.groq.com/openai/v1"
+        d["cloud_asr_model"] = d.get("cloud_asr_model") or "whisper-large-v3-turbo"
+        d["has_cloud_asr_api_key"] = bool(raw_asr_key.strip()) or (
+            bool(raw_key.strip())
+            and d["cloud_asr_base_url"].rstrip("/") == (d.get("cloud_api_base_url") or "").rstrip("/")
+        )
+        d["cloud_asr_api_key_masked"] = _mask_key(raw_asr_key)
         d["is_logged_in"] = bool(d.get("is_logged_in"))
         d["auto_synthesize_default"] = bool(d.get("auto_synthesize_default"))
         d["ui_language"] = d.get("ui_language") or "zh-CN"
@@ -181,6 +192,8 @@ async def get_profile() -> Dict[str, Any]:
         d["accent_color"] = d.get("accent_color") or "#F59E0B"
         d["custom_export_dir"] = d.get("custom_export_dir") or ""
         del d["cloud_api_key"]
+        if "cloud_asr_api_key" in d:
+            del d["cloud_asr_api_key"]
         return d
     finally:
         await conn.close()
@@ -197,6 +210,10 @@ class ProfileUpdatePayload(BaseModel):
     cloud_api_model: Optional[str] = None
     default_llm_mode: Optional[str] = None
     whisper_model: Optional[str] = None
+    asr_mode: Optional[str] = None
+    cloud_asr_base_url: Optional[str] = None
+    cloud_asr_api_key: Optional[str] = None
+    cloud_asr_model: Optional[str] = None
     cookies_browser: Optional[str] = None
     default_preset_id: Optional[str] = None
     auto_synthesize_default: Optional[bool] = None
@@ -220,9 +237,9 @@ async def update_profile(payload: ProfileUpdatePayload) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=f"无法创建或写入指定存储目录：{exc}")
 
     for k, v in data.items():
-        if k == "cloud_api_key":
+        if k in ("cloud_api_key", "cloud_asr_api_key"):
             if "•" not in v:
-                updates["cloud_api_key"] = v.strip()
+                updates[k] = v.strip()
         elif isinstance(v, bool):
             updates[k] = 1 if v else 0
         elif isinstance(v, str):
@@ -290,6 +307,78 @@ async def test_llm_connection(payload: TestLlmPayload) -> Dict[str, Any]:
         }
     except Exception as exc:
         return {"ok": False, "model": payload.model or "", "message": str(exc)}
+
+
+class TestAsrPayload(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+
+
+def _build_tiny_test_wav_bytes() -> bytes:
+    """Generate a valid 0.6-second 16kHz 16-bit mono WAV in memory for instant Cloud ASR health verification."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 9600)
+    return buf.getvalue()
+
+
+@router.post("/test-asr")
+async def test_cloud_asr_connection(payload: TestAsrPayload) -> Dict[str, Any]:
+    conn = await get_db()
+    try:
+        cur = await conn.execute("SELECT * FROM workspace_profile WHERE id = 1")
+        row = await cur.fetchone()
+        profile = dict(row) if row else {}
+    finally:
+        await conn.close()
+
+    base_url = (payload.base_url or profile.get("cloud_asr_base_url") or "https://api.groq.com/openai/v1").strip().rstrip("/")
+    model_name = (payload.model or profile.get("cloud_asr_model") or "whisper-large-v3-turbo").strip()
+
+    raw_key = (payload.api_key or "").strip()
+    if not raw_key or "•" in raw_key:
+        raw_key = (profile.get("cloud_asr_api_key") or "").strip()
+    if not raw_key and base_url == (profile.get("cloud_api_base_url") or "").strip().rstrip("/"):
+        raw_key = (profile.get("cloud_api_key") or "").strip()
+
+    if not raw_key:
+        return {"ok": False, "model": model_name, "message": "请先填写云端语音识别服务商的 API Key"}
+
+    endpoint = base_url if base_url.endswith("/audio/transcriptions") else f"{base_url}/audio/transcriptions"
+    wav_bytes = _build_tiny_test_wav_bytes()
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {raw_key}"},
+                data={"model": model_name, "response_format": "json"},
+                files={"file": ("ping.wav", wav_bytes, "audio/wav")},
+            )
+            if resp.status_code >= 400:
+                err_txt = resp.text[:240]
+                try:
+                    err_json = resp.json()
+                    err_txt = (
+                        err_json.get("error", {}).get("message")
+                        or err_json.get("message")
+                        or err_json.get("detail")
+                        or err_txt
+                    )
+                except Exception:
+                    pass
+                return {"ok": False, "model": model_name, "message": f"HTTP {resp.status_code}: {err_txt}"}
+            return {
+                "ok": True,
+                "model": model_name,
+                "message": f"云端语音识别接口连通正常（模型：{model_name}）",
+            }
+    except Exception as exc:
+        return {"ok": False, "model": model_name, "message": str(exc)}
 
 
 class RevealPayload(BaseModel):
