@@ -5,15 +5,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     var window: NSWindow!
     var webView: WKWebView!
     var backendProcess: Process?
+    var backendLogHandle: FileHandle?
+    var watchdogTimer: Timer?
+    var isSpawningBackend = false
+    var isTerminating = false
+    var hasLoadedInitialWebApp = false
     let serverHost = "127.0.0.1"
     let serverPort = 8765
     var baseURL: URL { URL(string: "http://\(serverHost):\(serverPort)")! }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Prevent duplicate SubCraft Studio instances (e.g. dist/ copy vs /Applications copy) from conflicting
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let bundleID = Bundle.main.bundleIdentifier ?? "org.subcraft.studio"
+        let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
+            $0.processIdentifier != currentPID && !$0.isTerminated
+        }
+        if let activeOther = existing.first {
+            activeOther.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            isTerminating = true
+            NSApp.terminate(nil)
+            return
+        }
+
         setupMainMenu()
         setupWindowAndWebView()
         showStartupSplash(statusText: "正在启动本地音视频与双语字幕引擎…")
-        ensureBackendAndLoad()
+        ensureBackendAndLoad(forceReload: true)
+        startBackendWatchdog()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        healBackendIfNeeded()
     }
 
     // Standard macOS app behavior: closing the window keeps the app resident in the Dock;
@@ -53,9 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        healBackendIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
         stopManagedBackend()
     }
 
@@ -115,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     }
 
     @objc private func reloadWebView() {
-        webView?.reload()
+        ensureBackendAndLoad(forceReload: true)
     }
 
     // MARK: - Window & WKWebView Setup
@@ -224,26 +251,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }.resume()
     }
 
-    private func ensureBackendAndLoad() {
+    private func ensureBackendAndLoad(forceReload: Bool = false) {
         checkBackendHealthy { [weak self] alreadyUp in
             guard let self = self else { return }
             if alreadyUp {
-                self.webView.load(URLRequest(url: self.baseURL))
+                if forceReload || !self.hasLoadedInitialWebApp {
+                    self.hasLoadedInitialWebApp = true
+                    self.webView.load(URLRequest(url: self.baseURL))
+                }
                 return
             }
-            self.spawnBackendProcess()
+            self.spawnBackendProcess(reloadWebView: forceReload || !self.hasLoadedInitialWebApp)
         }
     }
 
-    private func spawnBackendProcess() {
+    private func startBackendWatchdog() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            self?.healBackendIfNeeded()
+        }
+    }
+
+    private func healBackendIfNeeded() {
+        guard !isTerminating, !isSpawningBackend else { return }
+        checkBackendHealthy { [weak self] healthy in
+            guard let self = self, !self.isTerminating, !self.isSpawningBackend else { return }
+            if !healthy {
+                self.spawnBackendProcess(reloadWebView: !self.hasLoadedInitialWebApp)
+            }
+        }
+    }
+
+    private func openBackendLogFileHandle() -> FileHandle? {
+        let logPath = "/tmp/subcraft-backend.log"
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: logPath) {
+            fm.createFile(atPath: logPath, contents: nil)
+        }
+        let handle = FileHandle(forWritingAtPath: logPath)
+        handle?.seekToEndOfFile()
+        return handle
+    }
+
+    private func spawnBackendProcess(reloadWebView: Bool) {
+        guard !isSpawningBackend, !isTerminating else { return }
         guard let projectRoot = resolveProjectRoot() else {
-            showStartupSplash(
-                statusText: "未找到 SubCraft Studio 后端目录（backend/main.py）。请确认应用位于项目目录或通过 build_macos_app.sh 构建。",
-                isError: true
-            )
+            if !hasLoadedInitialWebApp {
+                showStartupSplash(
+                    statusText: "未找到 SubCraft Studio 后端目录（backend/main.py）。请确认应用通过 build_macos_app.sh 构建。",
+                    isError: true
+                )
+            }
             return
         }
 
+        isSpawningBackend = true
         let backendDir = projectRoot.appendingPathComponent("backend")
         let venvUvicorn = backendDir.appendingPathComponent(".venv/bin/uvicorn")
         let fm = FileManager.default
@@ -253,8 +315,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         let home = fm.homeDirectoryForCurrentUser.path
         let extraPaths = "/usr/local/bin:/opt/homebrew/bin:\(home)/.local/bin:/usr/bin:/bin"
         env["PATH"] = "\(extraPaths):\(env["PATH"] ?? "")"
+        env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
         proc.currentDirectoryURL = backendDir
+
+        if let logHandle = openBackendLogFileHandle() {
+            try? backendLogHandle?.close()
+            backendLogHandle = logHandle
+            proc.standardOutput = logHandle
+            proc.standardError = logHandle
+        }
 
         if fm.isExecutableFile(atPath: venvUvicorn.path) {
             proc.executableURL = venvUvicorn
@@ -267,45 +337,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                 proc.executableURL = URL(fileURLWithPath: chosenUv)
                 proc.arguments = ["run", "uvicorn", "main:app", "--host", serverHost, "--port", "\(serverPort)"]
             } else {
-                showStartupSplash(
-                    statusText: "尚未初始化 Python 虚拟环境。请先在项目目录执行一次 ./start.sh 或 uv sync 完成依赖安装。",
-                    isError: true
-                )
+                isSpawningBackend = false
+                if !hasLoadedInitialWebApp {
+                    showStartupSplash(
+                        statusText: "尚未初始化 Python 虚拟环境。请先在项目目录执行一次 ./start.sh 或 uv sync 完成依赖安装。",
+                        isError: true
+                    )
+                }
                 return
+            }
+        }
+
+        proc.terminationHandler = { [weak self] finishedProc in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.backendProcess === finishedProc {
+                    self.backendProcess = nil
+                }
+                if !self.isTerminating {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        self.healBackendIfNeeded()
+                    }
+                }
             }
         }
 
         do {
             try proc.run()
             self.backendProcess = proc
-            waitForBackendReady(attemptsLeft: 45)
+            waitForBackendReady(attemptsLeft: 45, reloadWebView: reloadWebView)
         } catch {
-            showStartupSplash(statusText: "启动本地后端引擎失败：\(error.localizedDescription)", isError: true)
+            isSpawningBackend = false
+            if !hasLoadedInitialWebApp {
+                showStartupSplash(statusText: "启动本地后端引擎失败：\(error.localizedDescription)", isError: true)
+            }
         }
     }
 
-    private func waitForBackendReady(attemptsLeft: Int) {
+    private func waitForBackendReady(attemptsLeft: Int, reloadWebView: Bool) {
         if attemptsLeft <= 0 {
-            showStartupSplash(statusText: "本地引擎启动超时，请检查端口 \(serverPort) 是否被其他程序占用。", isError: true)
+            isSpawningBackend = false
+            if !hasLoadedInitialWebApp {
+                showStartupSplash(statusText: "本地引擎启动超时，请检查端口 \(serverPort) 是否被其他程序占用。", isError: true)
+            }
             return
         }
         checkBackendHealthy { [weak self] ready in
             guard let self = self else { return }
             if ready {
-                self.webView.load(URLRequest(url: self.baseURL))
+                self.isSpawningBackend = false
+                if reloadWebView || !self.hasLoadedInitialWebApp {
+                    self.hasLoadedInitialWebApp = true
+                    self.webView.load(URLRequest(url: self.baseURL))
+                }
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    self.waitForBackendReady(attemptsLeft: attemptsLeft - 1)
+                    self.waitForBackendReady(attemptsLeft: attemptsLeft - 1, reloadWebView: reloadWebView)
                 }
             }
         }
     }
 
     private func stopManagedBackend() {
-        if let proc = backendProcess, proc.isRunning {
-            proc.terminate()
-            backendProcess = nil
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let bundleID = Bundle.main.bundleIdentifier ?? "org.subcraft.studio"
+        let otherInstances = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
+            $0.processIdentifier != currentPID && !$0.isTerminated
         }
+        // Only stop the shared backend if no other SubCraft Studio instance is still running
+        if otherInstances.isEmpty {
+            if let proc = backendProcess, proc.isRunning {
+                proc.terminate()
+            }
+        }
+        backendProcess = nil
+        try? backendLogHandle?.close()
+        backendLogHandle = nil
     }
 
     // MARK: - WKUIDelegate (Native File Upload Open Panel & External New-Tab Links)

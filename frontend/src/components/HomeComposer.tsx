@@ -88,31 +88,52 @@ export const HomeComposer: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const fd = new FormData();
-      fd.append('urls_text', urlsText);
-      fd.append('source_lang', 'auto');
-      fd.append('target_lang', targetLang);
-      fd.append('llm_mode', llmMode);
-      fd.append(
-        'llm_model',
-        llmMode === 'local'
-          ? profile?.local_llm_model || 'qwen2:7b'
-          : profile?.cloud_api_model || 'deepseek-chat'
-      );
-      fd.append('preset_id', presetId);
-      fd.append('auto_synthesize', String(Boolean(profile?.auto_synthesize_default)));
+      const buildFormData = () => {
+        const fd = new FormData();
+        fd.append('urls_text', urlsText);
+        fd.append('source_lang', 'auto');
+        fd.append('target_lang', targetLang);
+        fd.append('llm_mode', llmMode);
+        fd.append(
+          'llm_model',
+          llmMode === 'local'
+            ? profile?.local_llm_model || 'qwen2:7b'
+            : profile?.cloud_api_model || 'deepseek-chat'
+        );
+        fd.append('preset_id', presetId);
+        fd.append('auto_synthesize', String(Boolean(profile?.auto_synthesize_default)));
 
-      for (const vf of videoFiles) {
-        fd.append('video_files', vf);
-      }
-      if (subFile) {
-        fd.append('subtitle_file', subFile);
+        for (const vf of videoFiles) {
+          fd.append('video_files', vf);
+        }
+        if (subFile) {
+          fd.append('subtitle_file', subFile);
+        }
+        return fd;
+      };
+
+      let res: Response | null = null;
+      let lastErr: unknown = null;
+      const retryDelays = [0, 1400, 2200];
+      for (const delayMs of retryDelays) {
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+        try {
+          res = await fetch('/api/tasks/import', {
+            method: 'POST',
+            body: buildFormData(),
+          });
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
       }
 
-      const res = await fetch('/api/tasks/import', {
-        method: 'POST',
-        body: fd,
-      });
+      if (!res) {
+        throw lastErr || new Error('Network unreachable');
+      }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         pushToast('error', err.detail || '导入任务失败');
