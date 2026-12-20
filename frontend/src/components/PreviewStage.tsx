@@ -407,7 +407,10 @@ export const PreviewStage: React.FC<{ task: VideoTask }> = ({ task }) => {
               <Loader2 size={14} className="animate-spin" />
               <span>
                 {task.status === 'downloading' && `正在拉取在线视频 ${task.progress}%`}
-                {task.status === 'transcribing' && `Whisper 语音转写原声字幕中 ${task.progress}%`}
+                {task.status === 'transcribing' &&
+                  `Whisper 本地语音识别中 ${task.progress}%${
+                    task.cues.length > 0 ? `（已识别 ${task.cues.length} 句）` : ''
+                  }`}
                 {task.status === 'translating' && `正在翻译双语字幕 ${task.progress}%`}
                 {task.status === 'queued' && '排队等待处理…'}
               </span>

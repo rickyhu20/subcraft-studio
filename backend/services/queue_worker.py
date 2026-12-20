@@ -118,7 +118,7 @@ class SerialQueueWorker:
                 )
 
                 async def dl_prog(pct: int) -> None:
-                    await self._update_task(task_id, progress=pct)
+                    await self._update_task(task_id, status="downloading", progress=pct)
 
                 dl_title, dl_video_path, dl_cues = await download_online_video(
                     task["source_url"],
@@ -160,8 +160,18 @@ class SerialQueueWorker:
                     task_id, status="transcribing", progress=4, failed_stage=None, error_message=None
                 )
 
-                async def asr_prog(pct: int) -> None:
-                    await self._update_task(task_id, progress=pct)
+                async def asr_prog(
+                    pct: int, partial_cues: Optional[list[dict[str, Any]]] = None
+                ) -> None:
+                    if partial_cues is not None:
+                        await self._update_task(
+                            task_id,
+                            status="transcribing",
+                            progress=pct,
+                            cues_json=json.dumps(partial_cues, ensure_ascii=False),
+                        )
+                    else:
+                        await self._update_task(task_id, status="transcribing", progress=pct)
 
                 cues, detected_lang = await transcribe_video_audio(
                     video_path,
@@ -189,6 +199,7 @@ class SerialQueueWorker:
                 async def tr_prog(pct: int, partial_cues: list[dict[str, Any]]) -> None:
                     await self._update_task(
                         task_id,
+                        status="translating",
                         progress=pct,
                         cues_json=json.dumps(partial_cues, ensure_ascii=False),
                     )
@@ -245,7 +256,7 @@ class SerialQueueWorker:
             )
 
             async def syn_prog(pct: int) -> None:
-                await self._update_task(task_id, progress=pct)
+                await self._update_task(task_id, status="synthesizing", progress=pct)
 
             out_mp4, out_subs = await synthesize_video_with_subtitles(
                 task_id=task_id,

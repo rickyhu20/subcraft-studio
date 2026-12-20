@@ -111,7 +111,7 @@ async def _safe_add_column(conn: aiosqlite.Connection, table: str, col_def: str)
         pass
 
 
-async def init_db() -> None:
+async def init_db(reset_stale_tasks: bool = True) -> None:
     conn = await get_db()
     try:
         await conn.executescript(
@@ -263,14 +263,15 @@ async def init_db() -> None:
             (now,),
         )
 
-        await conn.execute(
-            """
-            UPDATE video_tasks
-            SET status = 'queued', progress = 0, updated_at = ?
-            WHERE status IN ('downloading', 'transcribing', 'translating', 'synthesizing')
-            """,
-            (now,),
-        )
+        if reset_stale_tasks:
+            await conn.execute(
+                """
+                UPDATE video_tasks
+                SET status = 'queued', progress = 0, updated_at = ?
+                WHERE status IN ('downloading', 'transcribing', 'translating', 'synthesizing')
+                """,
+                (now,),
+            )
         await conn.commit()
     finally:
         await conn.close()

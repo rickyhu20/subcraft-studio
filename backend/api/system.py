@@ -34,6 +34,12 @@ def _dir_size_bytes(directory: Path) -> int:
     return total
 
 
+@router.get("/ping")
+async def ping_engine() -> Dict[str, bool]:
+    """Zero-I/O heartbeat endpoint for desktop watchdog (< 1ms even during heavy Whisper ASR)."""
+    return {"ok": True}
+
+
 @router.get("/health")
 async def get_system_health() -> Dict[str, Any]:
     ffmpeg_path = find_binary("ffmpeg")

@@ -1,6 +1,7 @@
+import fcntl
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional, TextIO
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -8,18 +9,42 @@ from fastapi.staticfiles import StaticFiles
 from api.presets import router as presets_router
 from api.system import router as system_router
 from api.tasks import router as tasks_router
-from db.database import BASE_DIR, WORKSPACE_DIR, init_db
+from db.database import BASE_DIR, DATA_DIR, WORKSPACE_DIR, init_db
 from services.queue_worker import queue_worker
 
 FRONTEND_DIST_DIR = BASE_DIR.parent / "frontend" / "dist"
+ENGINE_LOCK_PATH = DATA_DIR / "engine.lock"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    await init_db()
-    queue_worker.start()
-    yield
-    queue_worker.stop()
+    lock_file: Optional[TextIO] = None
+    has_primary_lock = False
+    try:
+        lock_file = ENGINE_LOCK_PATH.open("w", encoding="utf-8")
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        has_primary_lock = True
+    except OSError:
+        has_primary_lock = False
+
+    try:
+        if has_primary_lock:
+            await init_db(reset_stale_tasks=True)
+            queue_worker.start()
+        yield
+    finally:
+        if has_primary_lock:
+            queue_worker.stop()
+            if lock_file is not None:
+                try:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+        if lock_file is not None:
+            try:
+                lock_file.close()
+            except OSError:
+                pass
 
 
 app = FastAPI(

@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     var backendProcess: Process?
     var backendLogHandle: FileHandle?
     var watchdogTimer: Timer?
+    var consecutivePingFailures = 0
     var isSpawningBackend = false
     var isTerminating = false
     var hasLoadedInitialWebApp = false
@@ -22,7 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
             $0.processIdentifier != currentPID && !$0.isTerminated
         }
         if let activeOther = existing.first {
-            activeOther.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            if #available(macOS 14.0, *) {
+                activeOther.activate(options: [.activateAllWindows])
+            } else {
+                activeOther.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            }
             isTerminating = true
             NSApp.terminate(nil)
             return
@@ -243,8 +248,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     }
 
     private func checkBackendHealthy(completion: @escaping (Bool) -> Void) {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/system/health"))
-        req.timeoutInterval = 0.9
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/system/ping"))
+        req.timeoutInterval = 4.5
         URLSession.shared.dataTask(with: req) { _, resp, _ in
             let ok = (resp as? HTTPURLResponse)?.statusCode == 200
             DispatchQueue.main.async { completion(ok) }
@@ -267,17 +272,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
 
     private func startBackendWatchdog() {
         watchdogTimer?.invalidate()
-        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             self?.healBackendIfNeeded()
         }
     }
 
     private func healBackendIfNeeded() {
         guard !isTerminating, !isSpawningBackend else { return }
+        // Never spawn a second uvicorn if our own managed child process is still alive
+        if let proc = backendProcess, proc.isRunning {
+            consecutivePingFailures = 0
+            return
+        }
         checkBackendHealthy { [weak self] healthy in
             guard let self = self, !self.isTerminating, !self.isSpawningBackend else { return }
-            if !healthy {
-                self.spawnBackendProcess(reloadWebView: !self.hasLoadedInitialWebApp)
+            if let proc = self.backendProcess, proc.isRunning {
+                self.consecutivePingFailures = 0
+                return
+            }
+            if healthy {
+                self.consecutivePingFailures = 0
+            } else {
+                self.consecutivePingFailures += 1
+                if self.consecutivePingFailures >= 2 {
+                    self.consecutivePingFailures = 0
+                    self.spawnBackendProcess(reloadWebView: !self.hasLoadedInitialWebApp)
+                }
             }
         }
     }
